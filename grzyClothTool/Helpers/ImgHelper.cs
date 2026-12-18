@@ -9,13 +9,21 @@ namespace grzyClothTool.Helpers;
 
 public static class ImgHelper
 {
-    static ImgHelper()
+    // Pure dimension checks must work even if native image decoding is unavailable.
+    private static readonly Lazy<bool> Native = new(() =>
     {
-        MagickNET.Initialize();
-    }
+        try { MagickNET.Initialize(); }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException(
+                "ImageMagick failed to load. Check Magick.Native-Q16-x64.dll and the application extraction directory.", ex);
+        }
+        return true;
+    });
 
     public static MagickImage GetImage(string path)
     {
+        _ = Native.Value;
         string ext = Path.GetExtension(path);
 
         try
@@ -112,6 +120,7 @@ public static class ImgHelper
     {
         try
         {
+            _ = Native.Value;
             using var img = new MagickImage(imgBytes);
             img.Format = MagickFormat.Dds;
 

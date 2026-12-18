@@ -1,5 +1,4 @@
 ﻿using CodeWalker.GameFiles;
-using CodeWalker.GameFiles;
 using CodeWalker.Utils;
 using grzyClothTool.Constants;
 using grzyClothTool.Models;
@@ -36,6 +35,8 @@ public class BuildResourceHelper
 
     public BuildResourceHelper(string name, string path, IProgress<int> progress, BuildResourceType resourceType, bool splitAddons)
     {
+        if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidDataException("Invalid resource name.");
         _projectName = name;
         _buildPath = path;
         _baseBuildPath = path; // store base build path, as we will be modyfiyng _buildPath, when splitting addons
@@ -47,6 +48,7 @@ public class BuildResourceHelper
 
         var buildParentDir = Path.GetDirectoryName(_baseBuildPath);
         _buildTempFolderPath = Path.Combine(buildParentDir, "buildtemp");
+        Directory.CreateDirectory(_baseBuildPath);
         Directory.CreateDirectory(_buildTempFolderPath);
     }
 
@@ -91,10 +93,9 @@ public class BuildResourceHelper
         
         var yddPathsDict = await BatchResaveYdd(drawables, maxParallelism: 4, progress: _progress);
         
-        var fileOperations = new List<Task>();
         
         var ymtPath = Path.Combine(streamDirectory, $"{pedName}_{projectName}.ymt");
-        fileOperations.Add(File.WriteAllBytesAsync(ymtPath, ymtBytes));
+        await File.WriteAllBytesAsync(ymtPath, ymtBytes);
 
         foreach (var group in drawableGroups)
         {
@@ -105,24 +106,26 @@ public class BuildResourceHelper
                 var drawablePedName = d.IsProp ? $"{pedName}_p" : pedName;
                 
                 var folderPath = SimplePathBuilder.BuildPath(d, _buildPath, _buildResourceType);
+                if (!Path.GetFullPath(folderPath).StartsWith(Path.GetFullPath(_buildPath) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"Invalid drawable group: {d.Group}");
                 Directory.CreateDirectory(folderPath);
                 
                 var prefix = RemoveInvalidChars($"{drawablePedName}_{projectName}^");
                 var finalPath = Path.Combine(folderPath, $"{prefix}{d.Name}{Path.GetExtension(d.FullFilePath)}");
-                fileOperations.Add(FileHelper.CopyAsync(tempYddPath, finalPath));
+                await FileHelper.CopyAsync(tempYddPath, finalPath);
 
                 if (!string.IsNullOrEmpty(d.ClothPhysicsPath))
                 {
-                    fileOperations.Add(FileHelper.CopyAsync(d.FullClothPhysicsPath, Path.Combine(folderPath, $"{prefix}{d.Name}{Path.GetExtension(d.ClothPhysicsPath)}")));
+                    await FileHelper.CopyAsync(d.FullClothPhysicsPath, Path.Combine(folderPath, $"{prefix}{d.Name}{Path.GetExtension(d.ClothPhysicsPath)}"));
                 }
 
                 if (!string.IsNullOrEmpty(d.FirstPersonPath))
                 {
                     //todo: this probably shouldn't be hardcoded to "_1", handle it when there is option to add more alternate drawable versions
-                    fileOperations.Add(FileHelper.CopyAsync(d.FullFirstPersonPath, Path.Combine(folderPath, $"{prefix}{d.Name}_1{Path.GetExtension(d.FirstPersonPath)}")));
+                    await FileHelper.CopyAsync(d.FullFirstPersonPath, Path.Combine(folderPath, $"{prefix}{d.Name}_1{Path.GetExtension(d.FirstPersonPath)}"));
                     
                     var name = $"{prefix}{d.Name}".Replace("^", "/");
-                    firstPersonFiles.Add(name);
+                    lock (firstPersonFiles) firstPersonFiles.Add(name);
                 }
 
                 foreach (var t in d.Textures)
@@ -136,10 +139,9 @@ public class BuildResourceHelper
                         txtBytes = await ImgHelper.Optimize(t);
                         if (txtBytes == null)
                         {
-                            LogHelper.Log($"Skipping corrupted texture: {t.DisplayName}", LogType.Warning);
-                            continue;
+                            throw new InvalidDataException($"Corrupted texture: {t.DisplayName}");
                         }
-                        fileOperations.Add(File.WriteAllBytesAsync(finalTexPath, txtBytes));
+                        await File.WriteAllBytesAsync(finalTexPath, txtBytes);
                     }
                     else
                     {
@@ -148,8 +150,7 @@ public class BuildResourceHelper
                             txtBytes = await ImgHelper.Optimize(t, true);
                             if (txtBytes == null)
                             {
-                                LogHelper.Log($"Skipping corrupted texture: {t.DisplayName}", LogType.Warning);
-                                continue;
+                                throw new InvalidDataException($"Corrupted texture: {t.DisplayName}");
                             }
                         } 
                         else
@@ -157,27 +158,10 @@ public class BuildResourceHelper
                             txtBytes = await FileHelper.ReadAllBytesAsync(t.FullFilePath);
                         }
 
-                        fileOperations.Add(File.WriteAllBytesAsync(finalTexPath, txtBytes));
+                        await File.WriteAllBytesAsync(finalTexPath, txtBytes);
                     }
+                    _progress.Report(1);
                 }
-            }
-        }
-
-        int completedTasks = 0;
-        int lastReportedProgress = 0;
-
-        var runningTasks = fileOperations.ToList(); // Start all file operations
-        int totalTasks = runningTasks.Count;
-
-        while (completedTasks < totalTasks)
-        {
-            Task finishedTask = await Task.WhenAny(runningTasks);
-            completedTasks++;
-
-            if (completedTasks - lastReportedProgress >= 20 || runningTasks.Count == 0)
-            {
-                _progress.Report(completedTasks - lastReportedProgress);
-                lastReportedProgress = completedTasks;
             }
         }
 
@@ -189,62 +173,47 @@ public class BuildResourceHelper
         );
     }
 
-    public async Task BuildFiveMResource()
+    public Task BuildFiveMResource() => BuildStreamingResourceAsync(true);
+
+    private async Task BuildStreamingResourceAsync(bool fiveM)
     {
-        CleanupBuildOutputDirectory();
-
-        int counter = 1;
         var metaFiles = new List<string>();
-        var tasks = new List<Task>();
-
-
-        // this could be merged into one if, but I prefer to keep it separate for readability
-        if (_splitAddons)
+        var variations = new List<string>();
+        int counter = 0;
+        foreach (var addon in MainWindow.AddonManager.Addons)
         {
-            foreach (var selectedAddon in MainWindow.AddonManager.Addons)
+            SetAddon(addon);
+            SetNumber(++counter);
+            if (_splitAddons) UpdateBuildPath();
+
+            // Keep addon state stable until both workers have drained.
+            await Task.WhenAll(
+                BuildSexAsync(addon, SexType.male, metaFiles, counter),
+                BuildSexAsync(addon, SexType.female, metaFiles, counter));
+
+            if (fiveM) BuildPedAlternativeVariationsMeta(variations);
+            if (_splitAddons)
             {
-                SetAddon(selectedAddon);
-                SetNumber(counter);
-                UpdateBuildPath();
-
-                AddBuildTasksForSex(selectedAddon, SexType.male, tasks, metaFiles, counter);
-                AddBuildTasksForSex(selectedAddon, SexType.female, tasks, metaFiles, counter);
-
-                await Task.WhenAll(tasks);
-                BuildFirstPersonAlternatesMeta();
-                BuildPedAlternativeVariationsMeta();
-                BuildFxManifest(metaFiles);
-
-                counter++;
-
-                // we don't have to clear firstpersonalternates meta files, because they are cleared in BuildFxManifest
+                FinishResource();
                 metaFiles.Clear();
-                tasks.Clear();
+                variations.Clear();
             }
-        } 
-        else
-        {
-            foreach (var selectedAddon in MainWindow.AddonManager.Addons)
-            {
-                SetAddon(selectedAddon);
-                SetNumber(counter);
-
-                AddBuildTasksForSex(selectedAddon, SexType.male, tasks, metaFiles, counter);
-                AddBuildTasksForSex(selectedAddon, SexType.female, tasks, metaFiles, counter);
-
-                counter++;
-            }
-
-            await Task.WhenAll(tasks);
-            BuildFirstPersonAlternatesMeta();
-            BuildPedAlternativeVariationsMeta();
-            BuildFxManifest(metaFiles);
         }
 
-        CleanupBuildTempDirectory();
+        if (!_splitAddons) FinishResource();
+
+        void FinishResource()
+        {
+            if (fiveM)
+            {
+                BuildFirstPersonAlternatesMeta();
+                BuildFxManifest(metaFiles, variations);
+            }
+            else BuildAltVTomls(metaFiles);
+        }
     }
 
-    private void BuildFxManifest(List<string> metaFiles)
+    private void BuildFxManifest(List<string> metaFiles, List<string> variations)
     {
         StringBuilder contentBuilder = new();
         contentBuilder.AppendLine("-- This resource was generated by grzyClothTool :)");
@@ -256,23 +225,10 @@ public class BuildResourceHelper
         contentBuilder.AppendLine();
         contentBuilder.AppendLine("files {");
 
-        var filesSectionBuilder = new StringBuilder();
-        filesSectionBuilder.Append(string.Join(",\n  ", metaFiles.Select(f => $"'{f}'")));
-
+        var files = metaFiles.Concat(variations).ToList();
         if (firstPersonFiles.Count > 0)
-        {
-            filesSectionBuilder.Append($",\n  'first_person_alternates_{_projectName}.meta'");
-        }
-
-        var projectName = GetProjectName();
-        var pedAltVarPath = Path.Combine(_buildPath, $"pedalternativevariations_{projectName}.meta");
-        var hasPedAltVar = File.Exists(pedAltVarPath);
-        if (hasPedAltVar)
-        {
-            filesSectionBuilder.Append($",\n  'pedalternativevariations_{projectName}.meta'");
-        }
-
-        contentBuilder.AppendLine($"  {filesSectionBuilder}");
+            files.Add($"first_person_alternates_{_projectName}.meta");
+        contentBuilder.AppendLine("  " + string.Join(",\n  ", files.Select(f => $"'{f}'")));
 
         contentBuilder.AppendLine("}");
         contentBuilder.AppendLine();
@@ -287,10 +243,8 @@ public class BuildResourceHelper
             contentBuilder.AppendLine($"data_file 'PED_FIRST_PERSON_ALTERNATE_DATA' 'first_person_alternates_{_projectName}.meta'");
         }
 
-        if (hasPedAltVar)
-        {
-            contentBuilder.AppendLine($"data_file 'ALTERNATE_VARIATIONS_FILE' 'pedalternativevariations_{projectName}.meta'");
-        }
+        foreach (var variation in variations)
+            contentBuilder.AppendLine($"data_file 'ALTERNATE_VARIATIONS_FILE' '{variation}'");
 
         var finalPath = Path.Combine(_buildPath, "fxmanifest.lua");
         File.WriteAllText(finalPath, contentBuilder.ToString());
@@ -303,53 +257,7 @@ public class BuildResourceHelper
 
     #region AltV
 
-    public async Task BuildAltVResource()
-    {
-        CleanupBuildOutputDirectory();
-
-        int counter = 1;
-        var metaFiles = new List<string>();
-        var tasks = new List<Task>();
-
-        if (_splitAddons)
-        {
-            foreach (var selectedAddon in MainWindow.AddonManager.Addons)
-            {
-                SetAddon(selectedAddon);
-                SetNumber(counter);
-                UpdateBuildPath();
-
-                AddBuildTasksForSex(selectedAddon, SexType.male, tasks, metaFiles, counter);
-                AddBuildTasksForSex(selectedAddon, SexType.female, tasks, metaFiles, counter);
-
-                counter++;
-
-                await Task.WhenAll(tasks);
-                BuildAltVTomls(metaFiles);
-
-                metaFiles.Clear();
-                tasks.Clear();
-            }
-        }
-        else
-        {
-            foreach (var selectedAddon in MainWindow.AddonManager.Addons)
-            {
-                SetAddon(selectedAddon);
-                SetNumber(counter);
-
-                AddBuildTasksForSex(selectedAddon, SexType.male, tasks, metaFiles, counter);
-                AddBuildTasksForSex(selectedAddon, SexType.female, tasks, metaFiles, counter);
-
-                counter++;
-            }
-
-            await Task.WhenAll(tasks);
-            BuildAltVTomls(metaFiles);
-        }
-
-        CleanupBuildTempDirectory();
-    }
+    public Task BuildAltVResource() => BuildStreamingResourceAsync(false);
 
     private async Task BuildAltVFilesAsync(SexType sex, byte[] ymtBytes, int counter)
     {
@@ -394,17 +302,16 @@ public class BuildResourceHelper
 
         var yddPathsDict = await BatchResaveYdd(drawables, maxParallelism: 4, progress: _progress);
 
-        var fileOperations = new List<Task>();
+        var ymtPath = Path.Combine(secondLevelFolder, $"{pedName}_{projectName}.ymt");
+        await File.WriteAllBytesAsync(ymtPath, ymtBytes);
 
         foreach(var group in drawableGroups) {
-            var ymtPath = Path.Combine(secondLevelFolder, $"{pedName}_{projectName}.ymt");
-            fileOperations.Add(File.WriteAllBytesAsync(ymtPath, ymtBytes));
 
             foreach(var d in group) {
                 var folderPath = d.IsProp ? thirdLevelPropFolder : thirdLevelFolder;
 
                 var tempYddPath = yddPathsDict[d];
-                fileOperations.Add(FileHelper.CopyAsync(tempYddPath, Path.Combine(folderPath, $"{d.Name}{Path.GetExtension(d.FullFilePath)}")));
+                await FileHelper.CopyAsync(tempYddPath, Path.Combine(folderPath, $"{d.Name}{Path.GetExtension(d.FullFilePath)}"));
 
                 foreach(var t in d.Textures)
                 {
@@ -416,34 +323,16 @@ public class BuildResourceHelper
                         var optimizedBytes = await ImgHelper.Optimize(t);
                         if (optimizedBytes == null)
                         {
-                            LogHelper.Log($"Skipping corrupted texture: {t.DisplayName}", LogType.Warning);
-                            continue;
+                            throw new InvalidDataException($"Corrupted texture: {t.DisplayName}");
                         }
-                        fileOperations.Add(File.WriteAllBytesAsync(finalTexPath, optimizedBytes));
+                        await File.WriteAllBytesAsync(finalTexPath, optimizedBytes);
                     } 
                     else
                     {
-                        fileOperations.Add(FileHelper.CopyAsync(t.FullFilePath, finalTexPath));
+                        await FileHelper.CopyAsync(t.FullFilePath, finalTexPath);
                     }
+                    _progress.Report(1);
                 }
-            }
-        }
-
-        int completedTasks = 0;
-        int lastReportedProgress = 0;
-
-        var runningTasks = fileOperations.ToList(); // Start all file operations
-        int totalTasks = runningTasks.Count;
-
-        while (completedTasks < totalTasks)
-        {
-            Task finishedTask = await Task.WhenAny(runningTasks);
-            completedTasks++;
-
-            if (completedTasks - lastReportedProgress >= 20 || runningTasks.Count == 0)
-            {
-                _progress.Report(completedTasks - lastReportedProgress);
-                lastReportedProgress = completedTasks;
             }
         }
 
@@ -496,19 +385,6 @@ public class BuildResourceHelper
 
     public async Task BuildSingleplayerResource()
     {
-        string dlcRpfPath = Path.Combine(_buildPath, "dlc.rpf");
-        if (File.Exists(dlcRpfPath))
-        {
-            try
-            {
-                File.Delete(dlcRpfPath);
-            }
-            catch (Exception ex)
-            {
-                LogHelper.Log($"Failed to delete existing dlc.rpf: {ex.Message}", LogType.Warning);
-            }
-        }
-
         var dlcRpf = RpfFile.CreateNew(_buildPath, "dlc.rpf", RpfEncryption.OPEN);
         var creatureMetadatas = BuildContentXml(dlcRpf.Root);
         BuildSetupXml(dlcRpf.Root);
@@ -557,7 +433,7 @@ public class BuildResourceHelper
             counter++;
         }
 
-        CleanupBuildTempDirectory();
+
     }
 
     private List<RbfFile> BuildContentXml(RpfDirectoryEntry dir)
@@ -752,8 +628,6 @@ public class BuildResourceHelper
 
         var yddPathsDict = await BatchResaveYdd(drawables, maxParallelism: 4, progress: _progress);
 
-        var fileOperations = new List<Task>();
-
         var genderRpfName = sex == SexType.male ? "_male" : "_female";
         var componentsRpf = RpfFile.CreateNew(cdimages, projectName + genderRpfName + ".rpf");
         var componentsFolder = RpfFile.CreateDirectory(componentsRpf.Root, pedName + "_" + projectName);
@@ -786,8 +660,7 @@ public class BuildResourceHelper
                         var optimizedBytes = await ImgHelper.Optimize(t);
                         if (optimizedBytes == null)
                         {
-                            LogHelper.Log($"Skipping corrupted texture: {t.DisplayName}", LogType.Warning);
-                            continue;
+                            throw new InvalidDataException($"Corrupted texture: {t.DisplayName}");
                         }
                         RpfFile.CreateFile(folder, $"{displayName}{Path.GetExtension(t.FullFilePath)}", optimizedBytes);
                     }
@@ -796,6 +669,7 @@ public class BuildResourceHelper
                         var texBytes = File.ReadAllBytes(t.FullFilePath);
                         RpfFile.CreateFile(folder, $"{displayName}{Path.GetExtension(t.FullFilePath)}", texBytes);
                     }
+                    _progress.Report(1);
                 }
             }
         }
@@ -807,35 +681,18 @@ public class BuildResourceHelper
 
     #region Generic
 
-    private void AddBuildTasksForSex(Addon selectedAddon, SexType sexType, List<Task> tasks, List<string> metaFiles, int counter, RpfDirectoryEntry cdimages = null, RpfDirectoryEntry dataFolder = null)
+    private async Task BuildSexAsync(Addon addon, SexType sex, List<string> metaFiles, int counter)
     {
-        if (selectedAddon.HasSex(sexType))
-        {
-            var bytes = BuildYMT(sexType);
-            if (_buildResourceType == BuildResourceType.FiveM)
-            {
-                tasks.Add(BuildFiveMFilesAsync(sexType, bytes, counter));
-            }
-            else if (_buildResourceType == BuildResourceType.AltV)
-            {
-                tasks.Add(BuildAltVFilesAsync(sexType, bytes, counter));
-            }
-            else if (_buildResourceType == BuildResourceType.Singleplayer)
-            {
-                var (name, metaBytes) = BuildMeta(sexType);
-                RpfFile.CreateFile(dataFolder, name, metaBytes);
-                tasks.Add(BuildSingleplayerFilesAsync(sexType, bytes, counter, cdimages));
-            }
-
-            if (_buildResourceType != BuildResourceType.Singleplayer)
-            {
-                var (metaName, metaContent) = BuildMeta(sexType);
-                metaFiles.Add(metaName);
-
-                var path = _buildResourceType == BuildResourceType.FiveM ? Path.Combine(_buildPath, metaName) : Path.Combine(_buildPath, "stream", metaName);
-                tasks.Add(File.WriteAllBytesAsync(path, metaContent));
-            }
-        }
+        if (!addon.HasSex(sex)) return;
+        var bytes = BuildYMT(sex);
+        var (name, content) = BuildMeta(sex);
+        bool fiveM = _buildResourceType == BuildResourceType.FiveM;
+        var directory = fiveM ? _buildPath : Path.Combine(_buildPath, "stream");
+        Directory.CreateDirectory(directory);
+        metaFiles.Add(name);
+        await File.WriteAllBytesAsync(Path.Combine(directory, name), content);
+        if (fiveM) await BuildFiveMFilesAsync(sex, bytes, counter);
+        else await BuildAltVFilesAsync(sex, bytes, counter);
     }
 
     private byte[] BuildYMT(SexType sex)
@@ -1052,7 +909,7 @@ public class BuildResourceHelper
         }
     }
 
-    private void BuildPedAlternativeVariationsMeta()
+    private void BuildPedAlternativeVariationsMeta(List<string> variations)
     {
         var projectName = GetProjectName();
         var pedAlternativeVariations = new PedAlternativeVariations();
@@ -1158,6 +1015,7 @@ public class BuildResourceHelper
         var xmlDoc = pedAlternativeVariations.ToXml();
         var finalPath = Path.Combine(_buildPath, $"pedalternativevariations_{projectName}.meta");
         xmlDoc.Save(finalPath);
+        variations.Add(Path.GetFileName(finalPath));
     }
 
     private static RbfFile GenerateCreatureMetadata(List<GDrawable> drawables)
@@ -1232,8 +1090,7 @@ public class BuildResourceHelper
         var result = new Dictionary<GDrawable, string>();
         var semaphore = new SemaphoreSlim(maxParallelism, maxParallelism);
         var tasks = new List<Task>();
-        int completed = 0;
-        int total = drawables.Count();
+
 
         foreach (var drawable in drawables)
         {
@@ -1246,7 +1103,6 @@ public class BuildResourceHelper
                     lock (result)
                     {
                         result[drawable] = path;
-                        completed++;
                         progress?.Report(1);
                     }
                 }
@@ -1330,8 +1186,7 @@ public class BuildResourceHelper
                         var optimizedBytes = await ImgHelper.Optimize(dds, embeddedDto.OptimizeDetails);
                         if (optimizedBytes == null)
                         {
-                            LogHelper.Log($"Skipping corrupted embedded texture: {embeddedDto.Details.Name} in drawable {dr.Name}", LogType.Warning);
-                            continue;
+                            throw new InvalidDataException($"Corrupted embedded texture: {embeddedDto.Details.Name} in drawable {dr.Name}");
                         }
                         newTexture = DDSIO.GetTexture(optimizedBytes);
                     }
@@ -1395,8 +1250,7 @@ public class BuildResourceHelper
                     var optimizedBytes = await ImgHelper.Optimize(dds, embeddedDto.OptimizeDetails);
                     if (optimizedBytes == null)
                     {
-                        LogHelper.Log($"Skipping corrupted embedded texture: {embeddedDto.Details.Name} in drawable {dr.Name}", LogType.Warning);
-                        continue;
+                        throw new InvalidDataException($"Corrupted embedded texture: {embeddedDto.Details.Name} in drawable {dr.Name}");
                     }
                     textureToUpdate = DDSIO.GetTexture(optimizedBytes);
                 }
@@ -1410,8 +1264,7 @@ public class BuildResourceHelper
                     var optimizedBytes = await ImgHelper.Optimize(dds, embeddedDto.OptimizeDetails);
                     if (optimizedBytes == null)
                     {
-                        LogHelper.Log($"Skipping corrupted embedded texture: {embeddedDto.Details.Name} in drawable {dr.Name}", LogType.Warning);
-                        continue;
+                        throw new InvalidDataException($"Corrupted embedded texture: {embeddedDto.Details.Name} in drawable {dr.Name}");
                     }
                     textureToUpdate = DDSIO.GetTexture(optimizedBytes);
                 }
@@ -1509,60 +1362,6 @@ public class BuildResourceHelper
 
 
     
-
-    private void CleanupBuildOutputDirectory()
-    {
-        try
-        {
-            // only delete if the path explicitly ends with "build_output"
-            if (!_baseBuildPath.EndsWith("build_output", StringComparison.OrdinalIgnoreCase))
-            {
-                LogHelper.Log($"Skipping cleanup: Build path does not end with 'build_output'. Path: {_baseBuildPath}", LogType.Warning);
-                return;
-            }
-
-            // ensure the path is not a root directory
-            if (Path.GetPathRoot(_baseBuildPath) == _baseBuildPath)
-            {
-                LogHelper.Log($"Skipping cleanup: Cannot delete root directory. Path: {_baseBuildPath}", LogType.Warning);
-                return;
-            }
-
-            if (Directory.Exists(_baseBuildPath))
-            {
-                try
-                {
-                    Directory.Delete(_baseBuildPath, true);
-                    LogHelper.Log($"Deleted existing build output directory: {_baseBuildPath}", LogType.Info);
-                }
-                catch (Exception ex)
-                {
-                    LogHelper.Log($"Failed to delete build output directory: {ex.Message}", LogType.Warning);
-                }
-            }
-
-            Directory.CreateDirectory(_baseBuildPath);
-        }
-        catch (Exception ex)
-        {
-            LogHelper.Log($"Error during build output cleanup: {ex.Message}", LogType.Warning);
-        }
-    }
-    private void CleanupBuildTempDirectory()
-    {
-        try
-        {
-            if (Directory.Exists(_buildTempFolderPath))
-            {
-                Directory.Delete(_buildTempFolderPath, true);
-                LogHelper.Log($"Deleted build temp directory: {_buildTempFolderPath}", LogType.Info);
-            }
-        }
-        catch (Exception ex)
-        {
-            LogHelper.Log($"Failed to clean up temp directory: {ex.Message}", LogType.Warning);
-        }
-    }
 
     #endregion
 }

@@ -139,14 +139,20 @@ public class SaveBackupFile
         RemainingSecondsChanged?.Invoke(remainingSeconds);
     }
 
-    public static async Task SaveAsync()
+    public static Task SaveAsync() => SaveCoreAsync(false);
+
+    public static Task SaveForBuildAsync() => SaveCoreAsync(true);
+
+    private static async Task SaveCoreAsync(bool required)
     {
-        if (!HasUnsavedChanges || SavingPaused) return;
+        if (!HasUnsavedChanges && !required) return;
 
         await _semaphore.WaitAsync();
 
         try
         {
+            if (SavingPaused && required) throw new InvalidOperationException("Saving is paused.");
+            if (!HasUnsavedChanges || SavingPaused) return;
             var timer = new Stopwatch();
             timer.Start();
             LogHelper.Log("Started saving...");
@@ -161,6 +167,7 @@ public class SaveBackupFile
                     string.IsNullOrEmpty(projectName) ||
                     !Directory.Exists(mainProjectsFolder))
                 {
+                    if (required) throw new InvalidOperationException("Project save location is unavailable.");
                     LogHelper.Log("Could not auto-save: Project folder not configured or project name not set", Views.LogType.Warning);
                     return;
                 }
@@ -180,6 +187,7 @@ public class SaveBackupFile
             catch (Exception ex)
             {
                 LogHelper.Log($"Auto-save failed: {ex.Message}", Views.LogType.Error);
+                if (required) throw;
             }
         }
         finally
