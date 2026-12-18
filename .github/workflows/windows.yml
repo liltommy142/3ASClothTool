@@ -1,0 +1,30 @@
+name: Windows build and unit tests
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop, master]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: microsoft/setup-msbuild@v2
+      - run: msbuild CodeWalker/CodeWalker/CodeWalker.csproj -restore -p:Configuration=Release -verbosity:minimal
+      - run: dotnet test grzyClothTool.UnitTests/grzyClothTool.UnitTests.csproj -c Release
+      - run: dotnet publish grzyClothTool/grzyClothTool.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o dist
+      - name: Verify native image library
+        shell: pwsh
+        run: |
+          if (!(Test-Path dist/Magick.Native-Q16-x64.dll)) { throw "Native x64 DLL missing" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 3ASClothTool-1.3.1-win-x64
+          path: dist/
+          retention-days: 7

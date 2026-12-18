@@ -200,9 +200,9 @@ namespace grzyClothTool.Views
             e.Cancel = IsBuilding;
         }
 
-        private async Task BuildResource(BuildResourceHelper buildHelper)
+        private static async Task BuildResource(BuildResourceHelper buildHelper, BuildResourceType resourceType)
         {
-            switch (_resourceType)
+            switch (resourceType)
             {
                 case BuildResourceType.FiveM:
                     await buildHelper.BuildFiveMResource();
@@ -214,7 +214,7 @@ namespace grzyClothTool.Views
                     await buildHelper.BuildSingleplayerResource();
                     break;
                 default:
-                    throw new NotImplementedException($"Unsupported resource type: {_resourceType}");
+                    throw new NotImplementedException($"Unsupported resource type: {resourceType}");
             }
         }
 
@@ -244,21 +244,30 @@ namespace grzyClothTool.Views
             pbBuild.Maximum = totalSteps;
             IsBuilding = true;
 
-            await SaveHelper.SaveAsync();
-
             try
             {
+                await SaveHelper.SaveForBuildAsync();
                 var timer = new Stopwatch();
 
                 timer.Start();
 
-                var progress = new Progress<int>(value => ProgressValue += value);
-                var buildHelper = new BuildResourceHelper(ProjectName, BuildPath, progress, _resourceType, SplitAddons);
+                var output = BuildOutput.Destination(BuildPath);
+                var progress = new Progress<int>(value =>
+                {
+                    if (IsBuilding && ProgressValue < totalSteps) ProgressValue = Math.Min(Math.Max(0, totalSteps - 1), ProgressValue + value);
+                });
+                var project = ProjectName;
+                var split = SplitAddons;
+                var resourceType = _resourceType;
+                await Task.Run(() => BuildOutput.PublishAsync(output, stage =>
+                {
+                    var helper = new BuildResourceHelper(project, stage, progress, resourceType, split);
+                    return BuildResource(helper, resourceType);
+                }, message => LogHelper.Log(message, LogType.Warning)));
 
-                await Task.Run(() => BuildResource(buildHelper)); // moved out of ui thread, so users don't think tool stopped responding
-
+                ProgressValue = totalSteps;
                 timer.Stop();
-                CustomMessageBox.Show($"Build done, elapsed time: {timer.Elapsed}", "Build done", CustomMessageBoxButtons.OpenFolder, BuildPath);
+                CustomMessageBox.Show($"Build done, elapsed time: {timer.Elapsed}", "Build done", CustomMessageBoxButtons.OpenFolder, output);
                 LogHelper.Log($"Build done, elapsed time: {timer.Elapsed}");
             }
             catch (Exception ex)
@@ -268,7 +277,6 @@ namespace grzyClothTool.Views
             }
             finally
             {
-                ProgressValue = totalSteps; // make sure that progress bar is full
 
                 if (buildButton != null)
                 {

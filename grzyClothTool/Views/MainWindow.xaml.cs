@@ -582,28 +582,26 @@ namespace grzyClothTool
 
                 try
                 {
-                    var tempPath = Path.Combine(Path.GetTempPath(), TempFoldersNames["export"]);
-
                     var selectedPath = saveFileDialog.FileName;
-                    var projectName = Path.GetFileNameWithoutExtension(selectedPath);
-                    var buildPath = Path.Combine(tempPath, projectName);
-
-                    var bHelper = new BuildResourceHelper(projectName, buildPath, new Progress<int>(), BuildResourceType.FiveM, false);
-                    await bHelper.BuildFiveMResource();
-
-                    var zipPath = Path.Combine(tempPath, $"{projectName}.zip");
-
-                    if (File.Exists(zipPath))
+                    var pending = selectedPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    var workspace = Directory.CreateTempSubdirectory("gct-export-").FullName;
+                    try
                     {
-                        File.Delete(zipPath);
+                        var projectName = Path.GetFileNameWithoutExtension(selectedPath);
+                        var buildPath = Path.Combine(workspace, "output");
+                        var helper = new BuildResourceHelper(projectName, buildPath, new Progress<int>(), BuildResourceType.FiveM, false);
+                        await helper.BuildFiveMResource();
+                        var zipPath = Path.Combine(workspace, "project.zip");
+                        await Task.Run(() => ZipFile.CreateFromDirectory(buildPath, zipPath, CompressionLevel.Fastest, false));
+                        await ObfuscationHelper.XORFile(zipPath, pending);
+                        File.Move(pending, selectedPath, overwrite: true);
                     }
-                    if (File.Exists(selectedPath))
+                    finally
                     {
-                        File.Delete(selectedPath);
+                        BuildOutput.Cleanup(workspace, message => LogHelper.Log(message, LogType.Warning));
+                        try { File.Delete(pending); }
+                        catch (Exception cleanup) { LogHelper.Log(cleanup.Message, LogType.Warning); }
                     }
-
-                    await Task.Run(() => ZipFile.CreateFromDirectory(buildPath, zipPath, CompressionLevel.Fastest, false));
-                    await ObfuscationHelper.XORFile(zipPath, selectedPath);
 
                     ProgressHelper.Stop("Project exported in {0}", true);
                 }
