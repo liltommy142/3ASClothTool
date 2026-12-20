@@ -535,18 +535,21 @@ namespace grzyClothTool.Models
             // existing drawables once instead of scanning all addons per file.
             if (deferredItems.Count > 0)
             {
-                var existingDrawables = new List<GDrawable>();
+                // Preserve first-match order and prefer existing items over pending imports.
+                var targets = new Dictionary<(Enums.SexType, bool, int, int), GDrawable>();
                 await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
                 {
                     foreach (var addon in Addons)
-                    {
-                        existingDrawables.AddRange(addon.Drawables);
-                    }
+                    foreach (var d in addon.Drawables)
+                        targets.TryAdd((d.Sex, d.IsProp, d.TypeNumeric, d.Number), d);
                 });
+                foreach (var d in pendingDrawables)
+                    if (pendingDrawableSourceNumbers.TryGetValue(d, out var source))
+                        targets.TryAdd((d.Sex, d.IsProp, d.TypeNumeric, source), d);
 
                 foreach (var item in deferredItems)
                 {
-                    await ProcessDeferredItemAsync(item, existingDrawables, pendingDrawables, pendingDrawableSourceNumbers);
+                    await ProcessDeferredItemAsync(item, targets);
                 }
             }
 
@@ -561,27 +564,11 @@ namespace grzyClothTool.Models
         /// </summary>
         private async Task ProcessDeferredItemAsync(
             DrawableWorkItem item,
-            List<GDrawable> existingDrawables,
-            List<GDrawable> pendingDrawables,
-            Dictionary<GDrawable, int> pendingDrawableSourceNumbers)
+            Dictionary<(Enums.SexType, bool, int, int), GDrawable> targets)
         {
             var (filePath, sex, _, _, _, _, _, _, isProp, drawableType) = item;
-
-            var drawablesOfType = existingDrawables
-                .Where(x => x.TypeNumeric == drawableType && x.IsProp == isProp && x.Sex == sex)
-                .ToList();
-
-            GDrawable FindTargetDrawable(int number)
-            {
-                var found = drawablesOfType.FirstOrDefault(x => x.Number == number);
-                found ??= pendingDrawables.FirstOrDefault(x =>
-                    x.TypeNumeric == drawableType &&
-                    x.IsProp == isProp &&
-                    x.Sex == sex &&
-                    pendingDrawableSourceNumbers.TryGetValue(x, out var srcNum) &&
-                    srcNum == number);
-                return found;
-            }
+            GDrawable FindTargetDrawable(int number) =>
+                targets.GetValueOrDefault((sex, isProp, drawableType, number));
 
             if (AlternateRegex.IsMatch(filePath))
             {
