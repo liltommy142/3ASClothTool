@@ -14,9 +14,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Diagnostics;
 using System.Net.Http;
-using Sentry;
 using System.Windows.Threading;
-using Sentry.Profiling;
 using grzyClothTool.Constants;
 
 namespace grzyClothTool
@@ -29,8 +27,7 @@ namespace grzyClothTool
         public static ISplashScreen splashScreen;
         private ManualResetEvent ResetSplashCreated;
         private Thread SplashThread;
-        private static readonly SentryHttpMessageHandler httpHandler = new();
-        public static readonly HttpClient httpClient = new(httpHandler);
+        public static readonly HttpClient httpClient = new();
         private static readonly string pluginsPath = Path.Combine(Helpers.AppDataHelper.GetLocalAppDataPath(), "grzyClothTool", "plugins");
 
         [ImportMany]
@@ -62,55 +59,10 @@ namespace grzyClothTool
         public App()
         {
             MaterialIconDataProvider.Instance = new CustomIconProvider(); // use custom icons
-            httpClient.DefaultRequestHeaders.Add("X-GrzyClothTool", "true");
 
-            _ = InitializeSentryAsync();
 
             AppDomain.CurrentDomain.UnhandledException += UnhandledExceptionHandler;
             DispatcherUnhandledException += App_DispatcherUnhandledException;
-        }
-
-        private async Task InitializeSentryAsync()
-        {
-            try
-            {
-                var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                var sentryDsn = await GetSentryDsnAsync().WaitAsync(cts.Token);
-
-                SentrySdk.Init(options =>
-                {
-                    options.Dsn = sentryDsn;
-                    options.StackTraceMode = StackTraceMode.Enhanced;
-                    options.IsGlobalModeEnabled = true;
-                    options.AutoSessionTracking = true;
-                    options.Debug = true;
-                    options.TracesSampleRate = 1.0;
-                    options.ProfilesSampleRate = 1.0;
-                    options.AddIntegration(new ProfilingIntegration());
-                });
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Failed to initialize Sentry: {ex.Message}");
-            }
-        }
-
-        private static async Task<string> GetSentryDsnAsync()
-        {
-            try
-            {
-                string url = $"{GlobalConstants.GRZY_TOOLS_URL}/grzyClothTool/sentry-dsn";
-                var response = await httpClient.GetAsync(url).ConfigureAwait(false);
-                response.EnsureSuccessStatusCode();
-
-                var dsn = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                return dsn;
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error: {ex.Message}");
-                throw;
-            }
         }
 
         private void LoadPlugins()
@@ -221,7 +173,6 @@ namespace grzyClothTool
             File.WriteAllText(path, ex.ToString());
             Console.WriteLine("Unhandled exception: " + ex.ToString());
 
-            SentrySdk.CaptureException(ex);
         }
 
         private void App_DispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
@@ -229,7 +180,6 @@ namespace grzyClothTool
             var date = DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss");
             var path = Path.Combine(AppContext.BaseDirectory, $"error-{date}.log");
             File.WriteAllText(path, e.Exception.ToString());
-            SentrySdk.CaptureException(e.Exception);
 
             e.Handled = true;
         }

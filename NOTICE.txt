@@ -1,0 +1,8 @@
+3ASClothTool 1.4.1
+Modified by 3AM Studio on 20 December 2026.
+Based on grzyClothTool by grzybeek and contributors.
+Original project https://github.com/grzybeek/grzyClothTool
+Modified source https://github.com/liltommy142/3ASClothTool/tree/feature/3as-ui
+Changes include build staging, import indexing, texture reuse, branding and release checks.
+Distributed under the GNU GPL v3. See LICENSE. Third-party components retain their respective licenses.
+CodeWalker by dexyfex https://github.com/dexyfex/CodeWalker

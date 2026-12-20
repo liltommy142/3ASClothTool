@@ -24,6 +24,12 @@ namespace grzyClothTool
     /// </summary>
     public partial class MainWindow : Window
     {
+        private void About_Click(object sender, RoutedEventArgs e)
+        {
+            MessageBox.Show(this, $"3ASClothTool {UpdateHelper.GetCurrentVersion()}\n3AM Studio · GTA V / FiveM\n\nBased on grzyClothTool by grzybeek and contributors.\nCodeWalker by dexyfex.\nGNU GPL v3 · See LICENSE and NOTICE.txt.",
+                "About 3ASClothTool", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
         public static string AppVersion => "Version: " + UpdateHelper.GetCurrentVersion();
         private static MainWindow _instance;
         public static MainWindow Instance => _instance;
@@ -45,7 +51,6 @@ namespace grzyClothTool
             InitializeComponent();
             this.Visibility = Visibility.Hidden;
             CWHelper.Init();
-            _ = TelemetryHelper.LogSession(true);
 
             _instance = this;
             _addonManager = new AddonManager();
@@ -76,10 +81,6 @@ namespace grzyClothTool
 
             Dispatcher.BeginInvoke((Action)(async () =>
             {
-#if !DEBUG
-                App.splashScreen.AddMessage("Checking for updates...");
-                await UpdateHelper.CheckForUpdates();
-#endif
                 App.splashScreen.AddMessage("Starting app");
 
                 while (App.splashScreen.MessageQueueCount > 0)
@@ -499,7 +500,7 @@ namespace grzyClothTool
             OpenFileDialog openFileDialog = new()
             {
                 Title = "Import project",
-                Filter = "grzyClothTool project (*.gctproject)|*.gctproject"
+                Filter = "3ASClothTool project (*.gctproject)|*.gctproject"
             };
 
             if (openFileDialog.ShowDialog() == true)
@@ -572,7 +573,7 @@ namespace grzyClothTool
             SaveFileDialog saveFileDialog = new()
             {
                 Title = "Export project",
-                Filter = "grzyClothTool project (*.gctproject)|*.gctproject",
+                Filter = "3ASClothTool project (*.gctproject)|*.gctproject",
                 FileName = $"{savedProjectName}.gctproject"
             };
 
@@ -616,7 +617,6 @@ namespace grzyClothTool
         // if main window is closed, close CW window too
         private void Window_Closed(object sender, System.EventArgs e)
         {
-            _ = TelemetryHelper.LogSession(false);
 
             PreviewHost?.ClosePreview();
             LogHelper.Close();

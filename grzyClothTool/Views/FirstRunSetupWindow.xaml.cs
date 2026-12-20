@@ -19,7 +19,7 @@ namespace grzyClothTool.Views
             InitializeComponent();
             
             string documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            string defaultFolder = Path.Combine(documentsPath, "grzyClothTool Projects");
+            string defaultFolder = Path.Combine(documentsPath, "3ASClothTool Projects");
             FolderPathTextBox.Text = defaultFolder;
             ContinueButton.IsEnabled = true;
 

@@ -201,7 +201,7 @@ public class WpfSmokeTests
             var app = Application.Current ?? new Application();
             app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary
             {
-                Source = new Uri("pack://application:,,,/grzyClothTool;component/Themes/Shared.xaml")
+                Source = new Uri("pack://application:,,,/3ASClothTool;component/Themes/Shared.xaml")
             });
 
             var chip = new TagChip { TagText = "MyTag" };

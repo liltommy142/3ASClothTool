@@ -13,7 +13,7 @@
         d:DataContext="{d:DesignInstance Type=helpers:NavigationHelper, IsDesignTimeCreatable=True}"
         mc:Ignorable="d"
         Background="{DynamicResource Brush50}"
-        Title="grzyClothTool" Height="900" Width="1400" MinWidth="1200" MinHeight="800"
+        Title="3ASClothTool" Height="900" Width="1400" MinWidth="1200" MinHeight="800"
         MouseDown="Window_MouseDown"
         Closed="Window_Closed"
         Closing="Window_Closing"
@@ -47,6 +47,7 @@
                 <MenuItem Header="_Duplicate Inspector" Tag="DuplicateInspector" Click="DuplicateInspector_Click" />
             </MenuItem>
 
+            <MenuItem Header="_About" Click="About_Click" />
             <MenuItem Header="" IsEnabled="False">
                 <MenuItem.Template>
                     <ControlTemplate TargetType="MenuItem">
@@ -79,13 +80,13 @@
                 </StackPanel>
             </StatusBarItem>
             <StatusBarItem Grid.Column="1" HorizontalAlignment="Right" Padding="5,0,10,2">
-                <Hyperlink NavigateUri="{x:Static constants:GlobalConstants.DISCORD_INVITE_URL}" RequestNavigate="Hyperlink_RequestNavigate">Discord</Hyperlink>
+                <Hyperlink NavigateUri="{x:Static constants:GlobalConstants.DISCORD_INVITE_URL}" RequestNavigate="Hyperlink_RequestNavigate">Upstream Discord</Hyperlink>
             </StatusBarItem>
             <StatusBarItem Grid.Column="2" HorizontalAlignment="Right" Padding="5,0,10,2">
-                <Hyperlink NavigateUri="https://github.com/grzybeek/grzyClothTool" RequestNavigate="Hyperlink_RequestNavigate">Source code</Hyperlink>
+                <Hyperlink NavigateUri="https://github.com/liltommy142/3ASClothTool" RequestNavigate="Hyperlink_RequestNavigate">Source code</Hyperlink>
             </StatusBarItem>
             <StatusBarItem Grid.Column="3" HorizontalAlignment="Right" Padding="5,0,10,2">
-                <Hyperlink NavigateUri="https://patreon.com/grzybeek" RequestNavigate="Hyperlink_RequestNavigate">Support me!</Hyperlink>
+                <Hyperlink NavigateUri="https://patreon.com/grzybeek" RequestNavigate="Hyperlink_RequestNavigate">Support upstream</Hyperlink>
             </StatusBarItem>
 
             <StatusBarItem Grid.ColumnSpan="4" Padding="0" VerticalAlignment="Bottom">

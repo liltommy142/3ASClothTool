@@ -9,7 +9,7 @@ namespace grzyClothTool.Tests.Wpf;
 
 public sealed class FlaUiTestApplication : IDisposable
 {
-    private const string MainWindowTitle = "grzyClothTool";
+    private const string MainWindowTitle = "3ASClothTool";
 
     private FlaUiTestApplication(FlaUI.Core.Application app, UIA3Automation automation, FlaUiWindow mainWindow)
     {
@@ -297,7 +297,7 @@ public sealed class FlaUiTestApplication : IDisposable
             buildConfiguration,
             "net10.0-windows",
             "win-x64",
-            "grzyClothTool.exe");
+            "3ASClothTool.exe");
     }
 
     private static DirectoryInfo FindRepositoryRoot()
