@@ -9,7 +9,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Threading;
+using grzyClothTool.Models.Texture;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
@@ -19,6 +19,7 @@ namespace grzyClothTool.Helpers;
 
 public class BuildResourceHelper
 {
+    public TextureBuildCache TextureCache { get; init; }
     private Addon _addon;
     private int _number;
     private readonly string _projectName;
@@ -133,32 +134,13 @@ public class BuildResourceHelper
                     var buildName = RemoveInvalidChars(t.GetBuildName());
                     var finalTexPath = Path.Combine(folderPath, $"{prefix}{buildName}.ytd");
 
-                    byte[]? txtBytes = null;
-                    if (t.IsOptimizedDuringBuild)
+                    if (!t.IsOptimizedDuringBuild && string.Equals(t.Extension, ".ytd", StringComparison.OrdinalIgnoreCase))
                     {
-                        txtBytes = await ImgHelper.Optimize(t);
-                        if (txtBytes == null)
-                        {
-                            throw new InvalidDataException($"Corrupted texture: {t.DisplayName}");
-                        }
-                        await File.WriteAllBytesAsync(finalTexPath, txtBytes);
+                        await FileHelper.CopyAsync(t.FullFilePath, finalTexPath);
                     }
                     else
                     {
-                        if(t.Extension != ".ytd")
-                        {
-                            txtBytes = await ImgHelper.Optimize(t, true);
-                            if (txtBytes == null)
-                            {
-                                throw new InvalidDataException($"Corrupted texture: {t.DisplayName}");
-                            }
-                        } 
-                        else
-                        {
-                            txtBytes = await FileHelper.ReadAllBytesAsync(t.FullFilePath);
-                        }
-
-                        await File.WriteAllBytesAsync(finalTexPath, txtBytes);
+                        await WriteTextureAsync(t, finalTexPath);
                     }
                     _progress.Report(1);
                 }
@@ -171,6 +153,23 @@ public class BuildResourceHelper
                 generated?.Save(streamDirectory + "/mp_creaturemetadata_" + GetGenderLetter(sex) + "_" + projectName + ".ymt");
             }
         );
+    }
+
+    private async Task WriteTextureAsync(GTexture texture, string destination)
+    {
+        var optimize = texture.IsOptimizedDuringBuild;
+        var settings = optimize ? texture.OptimizeDetails : null;
+        var recipe = new TextureBuildCache.Recipe(texture.DisplayName, texture.Extension, optimize,
+            settings?.Width, settings?.Height, settings?.Compression, settings?.MipMapCount);
+        async Task<byte[]> ConvertAsync() =>
+            await ImgHelper.Optimize(texture, !optimize)
+                ?? throw new InvalidDataException($"Corrupted texture: {texture.DisplayName}");
+
+        if (TextureCache == null)
+            await File.WriteAllBytesAsync(destination, await ConvertAsync());
+        else
+            await TextureCache.WriteAsync(texture.FullFilePath, Path.GetRelativePath(_baseBuildPath, destination),
+                destination, recipe, ConvertAsync);
     }
 
     public Task BuildFiveMResource() => BuildStreamingResourceAsync(true);
@@ -1088,32 +1087,13 @@ public class BuildResourceHelper
     private async Task<Dictionary<GDrawable, string>> BatchResaveYdd(IEnumerable<GDrawable> drawables, int maxParallelism = 4, IProgress<int> progress = null)
     {
         var result = new Dictionary<GDrawable, string>();
-        var semaphore = new SemaphoreSlim(maxParallelism, maxParallelism);
-        var tasks = new List<Task>();
-
-
-        foreach (var drawable in drawables)
-        {
-            tasks.Add(Task.Run(async () =>
+        await Parallel.ForEachAsync(drawables, new ParallelOptions { MaxDegreeOfParallelism = maxParallelism },
+            async (drawable, _) =>
             {
-                await semaphore.WaitAsync();
-                try
-                {
-                    var path = await ResaveYdd(drawable);
-                    lock (result)
-                    {
-                        result[drawable] = path;
-                        progress?.Report(1);
-                    }
-                }
-                finally
-                {
-                    semaphore.Release();
-                }
-            }));
-        }
-
-        await Task.WhenAll(tasks);
+                var path = await ResaveYdd(drawable);
+                lock (result) result[drawable] = path;
+                progress?.Report(1);
+            });
         return result;
     }
 

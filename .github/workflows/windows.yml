@@ -3,7 +3,7 @@ on:
   push:
     branches: [develop]
   pull_request:
-    branches: [develop, master]
+    branches: [develop, master, fix/build-integrity]
 permissions:
   contents: read
 jobs:
@@ -25,6 +25,6 @@ jobs:
           if (!(Test-Path dist/Magick.Native-Q16-x64.dll)) { throw "Native x64 DLL missing" }
       - uses: actions/upload-artifact@v4
         with:
-          name: 3ASClothTool-1.3.1-win-x64
+          name: 3ASClothTool-1.4.0-win-x64
           path: dist/
           retention-days: 7

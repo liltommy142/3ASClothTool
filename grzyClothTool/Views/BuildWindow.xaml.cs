@@ -140,6 +140,7 @@ namespace grzyClothTool.Views
             return Path.Combine(mainFolder, projectName, "build_output");
         }
 
+        private static TextureBuildCache _lastTextures;
         private BuildResourceType _resourceType;
 
         public BuildWindow()
@@ -259,12 +260,20 @@ namespace grzyClothTool.Views
                 var project = ProjectName;
                 var split = SplitAddons;
                 var resourceType = _resourceType;
+                var textures = resourceType == BuildResourceType.FiveM
+                    ? new TextureBuildCache(output, _lastTextures) : null;
                 await Task.Run(() => BuildOutput.PublishAsync(output, stage =>
                 {
-                    var helper = new BuildResourceHelper(project, stage, progress, resourceType, split);
+                    var helper = new BuildResourceHelper(project, stage, progress, resourceType, split) { TextureCache = textures };
                     return BuildResource(helper, resourceType);
                 }, message => LogHelper.Log(message, LogType.Warning)));
 
+                if (textures != null)
+                {
+                    textures.Finish();
+                    _lastTextures = textures;
+                    LogHelper.Log($"FiveM textures reused: {textures.Reused}, converted: {textures.Converted}");
+                }
                 ProgressValue = totalSteps;
                 timer.Stop();
                 CustomMessageBox.Show($"Build done, elapsed time: {timer.Elapsed}", "Build done", CustomMessageBoxButtons.OpenFolder, output);
