@@ -2,9 +2,9 @@ name: Windows build and unit tests
 on:
   workflow_dispatch:
   push:
-    branches: [develop]
+    branches: [develop, release/1.4.2]
   pull_request:
-    branches: [develop, master, fix/build-integrity, feature/optimization]
+    branches: [develop, master, fix/build-integrity, feature/optimization, feature/3as-ui]
 permissions:
   contents: read
 jobs:
@@ -19,16 +19,20 @@ jobs:
       - uses: microsoft/setup-msbuild@v2
       - run: msbuild CodeWalker/CodeWalker/CodeWalker.csproj -restore -p:Configuration=Release -verbosity:minimal
       - run: dotnet test grzyClothTool.UnitTests/grzyClothTool.UnitTests.csproj -c Release
-      - run: dotnet publish grzyClothTool/grzyClothTool.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o dist
-      - name: Verify native image library
+      - run: dotnet publish grzyClothTool/grzyClothTool.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist
+      - name: Verify portable output and branding
         shell: pwsh
         run: |
-          if (!(Test-Path dist/Magick.Native-Q16-x64.dll)) { throw "Native x64 DLL missing" }
+          $allowed = '3ASClothTool.exe','3ASClothTool.dll.config','LICENSE','NOTICE.txt'
+          Get-ChildItem dist -Force | ForEach-Object {
+            if ($_.PSIsContainer -or $_.Name -notin $allowed) { throw "Unexpected file $($_.Name)" }
+            Write-Host "$($_.Name) $($_.Length)"
+          }
           $exe = Get-Item dist/3ASClothTool.exe
           $info = $exe.VersionInfo
-          if ($info.ProductName -ne '3ASClothTool' -or $info.CompanyName -ne '3AM Studio' -or $info.FileVersion -notlike '1.4.1*') { throw "Incorrect version metadata" }
+          if ($info.ProductName -ne '3ASClothTool' -or $info.CompanyName -ne '3AM Studio' -or $info.FileVersion -notlike '1.4.2*') { throw "Incorrect version metadata" }
           if (Test-Path dist/grzyClothTool.exe) { throw "Unexpected legacy launcher" }
-          foreach ($item in '3ASClothTool.dll','LICENSE','NOTICE.txt') {
+          foreach ($item in 'LICENSE','NOTICE.txt') {
             if (!(Test-Path "dist/$item")) { throw "Missing $item" }
           }
           $info | Format-List ProductName,CompanyName,FileVersion
@@ -44,13 +48,53 @@ jobs:
           $flags = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::UserKeySet
           $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($env:PFX_B64), $env:PFX_PASSWORD, $flags)
           try {
-            foreach ($file in 'dist/3ASClothTool.dll','dist/3ASClothTool.exe') {
+            foreach ($file in 'dist/3ASClothTool.exe') {
               $result = Set-AuthenticodeSignature -FilePath $file -Certificate $cert -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com'
               if ($result.Status -ne 'Valid' -or !$result.TimeStamperCertificate) { throw "Signing failed for $file" }
             }
           } finally { $cert.Dispose() }
+      - name: Test the exact ZIP in a fresh directory
+        shell: pwsh
+        run: |
+          $zip = "3ASClothTool-1.4.2-win-x64.zip"
+          Compress-Archive -Path dist/* -DestinationPath $zip
+          $folder = Join-Path $env:RUNNER_TEMP "3AM Portable"
+          Expand-Archive $zip -DestinationPath $folder
+          $env:DOTNET_BUNDLE_EXTRACT_BASE_DIR = Join-Path $env:RUNNER_TEMP "3AM Native"
+          $exe = Join-Path $folder "3ASClothTool.exe"
+          foreach ($pass in 1,2) {
+            $proc = Start-Process -FilePath $exe -ArgumentList "--portable-check" -WorkingDirectory $folder -PassThru -WindowStyle Hidden
+            if (!$proc.WaitForExit(90000)) { $proc.Kill(); throw "Portable check timed out" }
+            if ($proc.ExitCode -ne 0) { throw "Native check failed with exit $($proc.ExitCode)" }
+            Write-Host "Portable check $pass passed"
+          }
+          if (!(Get-ChildItem $env:DOTNET_BUNDLE_EXTRACT_BASE_DIR -Recurse -Filter Magick.Native-Q16-x64.dll)) { throw "Missing native image library" }
+          Get-FileHash $zip -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v4
         with:
-          name: 3ASClothTool-1.4.1-win-x64
-          path: dist/
+          name: portable-zip
+          path: 3ASClothTool-1.4.2-win-x64.zip
+          compression-level: 0
           retention-days: 7
+  release:
+    if: github.repository == 'liltommy142/3ASClothTool' && github.event_name == 'push' && github.ref == 'refs/heads/release/1.4.2'
+    needs: windows
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable-zip
+      - name: Publish verified portable ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          zip=3ASClothTool-1.4.2-win-x64.zip
+          digest=$(sha256sum "$zip" | cut -d ' ' -f 1)
+          gh release create v1.4.2 "$zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "3ASClothTool 1.4.2 - Windows x64 Portable" \
+            --notes "Download $zip and extract the entire archive to a new folder. Run 3ASClothTool.exe. Includes the .NET runtime. Native libraries extract on first launch. This build is unsigned and Windows may display an Unknown publisher warning. Back up projects before testing. See LICENSE and NOTICE.txt.
+
+          SHA-256 $digest"

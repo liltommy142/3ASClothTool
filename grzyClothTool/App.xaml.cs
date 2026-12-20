@@ -37,6 +37,22 @@ namespace grzyClothTool
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            if (e.Args is ["--portable-check"])
+            {
+                StartupUri = null;
+                try
+                {
+                    Helpers.PortableCheck.Run();
+                    Shutdown(0);
+                }
+                catch (Exception error)
+                {
+                    Console.Error.WriteLine(error);
+                    Shutdown(1);
+                }
+                return;
+            }
+
             ResetSplashCreated = new ManualResetEvent(false);
 
             // Create a new thread for the splash screen to run on
