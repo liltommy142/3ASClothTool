@@ -10,7 +10,7 @@ public class ErrorLogHelperTests
         var location = ErrorLogHelper.GetLogFileLocation();
 
         Assert.Equal(AppDomain.CurrentDomain.BaseDirectory, Path.GetDirectoryName(location) + Path.DirectorySeparatorChar);
-        Assert.Equal("grzyClothTool_errors.log", Path.GetFileName(location));
+        Assert.Equal("3ASClothTool_errors.log", Path.GetFileName(location));
     }
 
     [Fact]

@@ -129,7 +129,7 @@ public static class CWHelper
         }
         catch (Exception ex)
         {
-            TelemetryHelper.CaptureExceptionWithAttachment(ex, d.FullFilePath);
+            ErrorLogHelper.LogError("Asset processing failed", ex);
             throw;
         }
     }

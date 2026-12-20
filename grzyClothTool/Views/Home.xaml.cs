@@ -23,14 +23,14 @@ namespace grzyClothTool.Views
     {
         public event PropertyChangedEventHandler PropertyChanged;
         
-        private List<string> _patreonList;
-        public List<string> PatreonList
+        private List<string> _credits;
+        public List<string> Credits
         {
-            get => _patreonList;
+            get => _credits;
             set
             {
-                _patreonList = value;
-                OnPropertyChanged(nameof(PatreonList));
+                _credits = value;
+                OnPropertyChanged(nameof(Credits));
             }
         }
 
@@ -89,7 +89,7 @@ namespace grzyClothTool.Views
             "You can click SHIFT + DEL to instantly delete a selected drawable, without popup.",
             "You can click CTRL + DEL to instantly replace a selected drawable with reserved drawable.",
             "You can reserve your drawables and later change it to real model.",
-            "Supporting me with monthly patreon will speed up the development of the tool!",
+            "The build log shows how many FiveM textures were reused.",
             "You can hover over warning icon to see what is wrong with your drawable or texture.",
         ];
 
@@ -103,15 +103,15 @@ namespace grzyClothTool.Views
             OtherTools = [
                 new ToolInfo
                 {
-                    Name = "grzyOptimizer",
-                    Description = "Optimize YDD models, reduce polygon and vertex count while maintaining visual quality.",
-                    Url = GlobalConstants.GRZY_TOOLS_URL
+                    Name = "3ASClothTool",
+                    Description = "Browse the source code and build history.",
+                    Url = UpdateHelper.Repository
                 },
                 new ToolInfo
                 {
-                    Name = "grzyTattooTool",
-                    Description = "Create and edit tattoos with preview and quick addon resource generation for FiveM.",
-                    Url = GlobalConstants.GRZY_TOOLS_URL
+                    Name = "Report an issue",
+                    Description = "Share a reproducible problem with 3AM Studio.",
+                    Url = UpdateHelper.Repository + "/issues"
                 }
             ];
 
@@ -135,63 +135,25 @@ namespace grzyClothTool.Views
 
         private async void Home_Loaded(object sender, RoutedEventArgs e)
         {
+            Credits = ["3AM Studio", "Based on grzyClothTool by grzybeek", "CodeWalker by dexyfex", "GNU GPL v3"];
+            LatestVersion = UpdateHelper.GetCurrentVersion();
             try
             {
-                await FetchPatreons();
-            } 
-            catch
-            {
-                PatreonList = ["Failed to fetch patreons"];
-            }
-
-            try
-            {
-                await FetchLatestRelease();
-            }
-            catch
-            {
-                LatestVersion = "Unable to fetch version";
-                ChangelogHighlights = ["Failed to load changelog highlights"];
-            }
-        }
-
-        private async Task FetchPatreons()
-        {
-            var url = $"{GlobalConstants.GRZY_TOOLS_URL}/grzyClothTool/patreons";
-
-            var response = await App.httpClient.GetAsync(url).ConfigureAwait(false);
-            if (response.IsSuccessStatusCode)
-            {
-                var content = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                PatreonList = JsonSerializer.Deserialize<List<string>>(content);
-            }
-        }
-
-        private async Task FetchLatestRelease()
-        {
-            var url = "https://api.github.com/repos/grzybeek/grzyClothTool/releases/latest";
-
-            App.httpClient.DefaultRequestHeaders.UserAgent.Clear();
-            App.httpClient.DefaultRequestHeaders.Add("User-Agent", "grzyClothTool");
-
-            var response = await App.httpClient.GetAsync(url).ConfigureAwait(false);
-            if (response.IsSuccessStatusCode)
-            {
-                var content = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                var release = JsonSerializer.Deserialize<JsonElement>(content);
-                
-                await Dispatcher.InvokeAsync(() =>
+                var release = await UpdateHelper.LatestAsync();
+                if (release == null)
                 {
-                    if (release.TryGetProperty("tag_name", out var tagName))
-                    {
-                        LatestVersion = tagName.GetString();
-                    }
-
-                    if (release.TryGetProperty("body", out var body))
-                    {
-                        ChangelogHighlights = ParseChangelogHighlights(body.GetString());
-                    }
-                });
+                    ChangelogHighlights = ["No published release to compare."];
+                    return;
+                }
+                var tag = release.Value.GetProperty("tag_name").GetString();
+                if (UpdateHelper.IsNewer(tag))
+                    LatestVersion += $"   ·   Update available {tag}";
+                ChangelogHighlights = release.Value.TryGetProperty("body", out var body)
+                    ? ParseChangelogHighlights(body.GetString()) : ["See GitHub for details."];
+            }
+            catch (Exception)
+            {
+                ChangelogHighlights = ["Could not check GitHub Releases."];
             }
         }
 
@@ -247,7 +209,7 @@ namespace grzyClothTool.Views
             {
                 Process.Start(new ProcessStartInfo
                 {
-                    FileName = "https://github.com/grzybeek/grzyClothTool/releases",
+                    FileName = UpdateHelper.Releases,
                     UseShellExecute = true
                 });
             }
@@ -263,7 +225,7 @@ namespace grzyClothTool.Views
             {
                 Process.Start(new ProcessStartInfo
                 {
-                    FileName = GlobalConstants.GRZY_TOOLS_URL,
+                    FileName = UpdateHelper.Repository,
                     UseShellExecute = true
                 });
             }

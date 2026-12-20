@@ -1,9 +1,10 @@
 name: Windows build and unit tests
 on:
+  workflow_dispatch:
   push:
     branches: [develop]
   pull_request:
-    branches: [develop, master, fix/build-integrity]
+    branches: [develop, master, fix/build-integrity, feature/optimization]
 permissions:
   contents: read
 jobs:
@@ -23,8 +24,33 @@ jobs:
         shell: pwsh
         run: |
           if (!(Test-Path dist/Magick.Native-Q16-x64.dll)) { throw "Native x64 DLL missing" }
+          $exe = Get-Item dist/3ASClothTool.exe
+          $info = $exe.VersionInfo
+          if ($info.ProductName -ne '3ASClothTool' -or $info.CompanyName -ne '3AM Studio' -or $info.FileVersion -notlike '1.4.1*') { throw "Incorrect version metadata" }
+          if (Test-Path dist/grzyClothTool.exe) { throw "Unexpected legacy launcher" }
+          foreach ($item in '3ASClothTool.dll','LICENSE','NOTICE.txt') {
+            if (!(Test-Path "dist/$item")) { throw "Missing $item" }
+          }
+          $info | Format-List ProductName,CompanyName,FileVersion
+      - name: Sign manual builds on master when enabled
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && vars.ENABLE_CODE_SIGNING == 'true'
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!$env:PFX_B64 -or !$env:PFX_PASSWORD) { throw "Signing credentials are missing" }
+          $flags = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::UserKeySet
+          $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($env:PFX_B64), $env:PFX_PASSWORD, $flags)
+          try {
+            foreach ($file in 'dist/3ASClothTool.dll','dist/3ASClothTool.exe') {
+              $result = Set-AuthenticodeSignature -FilePath $file -Certificate $cert -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com'
+              if ($result.Status -ne 'Valid' -or !$result.TimeStamperCertificate) { throw "Signing failed for $file" }
+            }
+          } finally { $cert.Dispose() }
       - uses: actions/upload-artifact@v4
         with:
-          name: 3ASClothTool-1.4.0-win-x64
+          name: 3ASClothTool-1.4.1-win-x64
           path: dist/
           retention-days: 7

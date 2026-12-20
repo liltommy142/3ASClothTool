@@ -280,7 +280,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <GroupBox Style="{StaticResource FixedGroupBox}" Header="Explore my other tools" Grid.Column="0" Grid.Row="1" Margin="2">
+            <GroupBox Style="{StaticResource FixedGroupBox}" Header="3AM Studio" Grid.Column="0" Grid.Row="1" Margin="2">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <ItemsControl ItemsSource="{Binding OtherTools}" Padding="4">
                         <ItemsControl.ItemTemplate>
@@ -368,7 +368,7 @@
                         </TextBlock>
                     </StackPanel>
 
-                    <c:CustomButton Label="View Full Changelog on GitHub" Height="35" DockPanel.Dock="Bottom" Margin="0,5,0,0" Padding="5" CornerRadius="5" MyBtnClickEvent="ViewChangelog_Click" />
+                    <c:CustomButton Label="Open GitHub Releases" Height="35" DockPanel.Dock="Bottom" Margin="0,5,0,0" Padding="5" CornerRadius="5" MyBtnClickEvent="ViewChangelog_Click" />
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <ItemsControl ItemsSource="{Binding ChangelogHighlights}">
@@ -390,9 +390,9 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <GroupBox Style="{StaticResource FixedGroupBox}" Header="Supporters" Margin="2" Padding="5" Grid.Row="0">
+                <GroupBox Style="{StaticResource FixedGroupBox}" Header="Credits" Margin="2" Padding="5" Grid.Row="0">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <ItemsControl ItemsSource="{Binding PatreonList}">
+                        <ItemsControl ItemsSource="{Binding Credits}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <TextBlock Text="{Binding}" Margin="2" FontStyle="Italic" FontSize="14" />
