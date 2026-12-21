@@ -9,6 +9,7 @@
     <Copyright>Modifications © 2026 3AM Studio. Based on grzyClothTool by grzybeek and contributors.</Copyright>
     <RepositoryUrl>https://github.com/liltommy142/3ASClothTool</RepositoryUrl>
     <OutputType>WinExe</OutputType>
+    <StartupObject>grzyClothTool.Program</StartupObject>
     <TargetFramework>net10.0-windows</TargetFramework>
 	  <UseWPF>true</UseWPF>
 	  <UseWindowsForms>true</UseWindowsForms>

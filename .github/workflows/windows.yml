@@ -63,8 +63,13 @@ jobs:
           $env:DOTNET_BUNDLE_EXTRACT_BASE_DIR = Join-Path $env:RUNNER_TEMP "3AM Native"
           $exe = Join-Path $folder "3ASClothTool.exe"
           foreach ($pass in 1,2) {
-            $proc = Start-Process -FilePath $exe -ArgumentList "--portable-check" -WorkingDirectory $folder -PassThru -WindowStyle Hidden
+            $out = Join-Path $env:RUNNER_TEMP "portable-$pass.out"
+            $err = Join-Path $env:RUNNER_TEMP "portable-$pass.err"
+            $proc = Start-Process -RedirectStandardOutput $out -RedirectStandardError $err -FilePath $exe -ArgumentList "--portable-check" -WorkingDirectory $folder -PassThru -WindowStyle Hidden
             if (!$proc.WaitForExit(90000)) { $proc.Kill(); throw "Portable check timed out" }
+            $proc.WaitForExit()
+            Get-Content $err
+            Get-Content $out
             if ($proc.ExitCode -ne 0) { throw "Native check failed with exit $($proc.ExitCode)" }
             Write-Host "Portable check $pass passed"
           }
